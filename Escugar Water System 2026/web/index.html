@@ -3,14 +3,44 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-
-    <title>Escugar Water System • Water billing</title>
-
+    <title>Administrator Login</title>
     <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-    <div id="app">Loading Escugar Water System…</div>
+    <div id="app">
+        <main class="login-page" hidden>
+            <section class="login" aria-labelledby="login-title">
+                <h1 id="login-title">Administrator Login</h1>
+                <p id="login-notice" role="status" hidden></p>
+
+                <form method="post">
+                    <label>
+                        Email
+                        <input
+                            type="email"
+                            name="email"
+                            autocomplete="username"
+                            required
+                        >
+                    </label>
+
+                    <label>
+                        Password
+                        <input
+                            type="password"
+                            name="password"
+                            autocomplete="current-password"
+                            required
+                        >
+                    </label>
+
+                    <button type="submit">Sign In</button>
+                </form>
+
+                <p id="error" role="alert"></p>
+            </section>
+        </main>
+    </div>
 
     <script src="config.js"></script>
     <script src="app.js"></script>

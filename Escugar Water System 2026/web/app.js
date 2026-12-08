@@ -51,7 +51,7 @@ async function start() {
     );
 
 
-    // Input field generator
+    // Input field generator :DDDDDD
 
     const field = (
         label,
@@ -233,56 +233,14 @@ async function start() {
 
     function loginPage(submit, notice = "") {
 
-        app.innerHTML = `
+    const login = app.querySelector(".login-page");
+    const loginNotice = login.querySelector("#login-notice");
 
-            <main>
+    loginNotice.textContent = notice;
+    loginNotice.hidden = !notice;
 
-                <section class="login">
-
-                    <strong>
-                        Escugar Water System
-                    </strong>
-
-                    <h1>Water Billing</h1>
-
-                    <p>Administrator Login</p>
-
-                    ${notice ? `<p role="status">${esc(notice)}</p>` : ""}
-
-                    <form>
-
-                        ${field(
-                            "Admin Email",
-                            "email",
-                            "",
-                            "email"
-                        ) +
-
-                        field(
-                            "Password",
-                            "password",
-                            "",
-                            "password"
-                        )}
-
-                        <button type="submit">
-
-                            Sign In
-
-                        </button>
-
-                    </form>
-
-                    <p id="error" role="alert"></p>
-
-                </section>
-
-            </main>
-
-        `;
-
-        bind(submit);
-
+    bind(submit);
+    login.hidden = false;
     }
 
 
@@ -460,6 +418,39 @@ async function start() {
     );
 
 
+    const billStatus = bill => {
+        if (paid(bill)) {
+            return "Paid";
+        }
+        return bill.due_date && bill.due_date < today ? "Overdue" : "Unpaid";
+    };
+
+    function suggestedDueDate(noticeDate) {
+        const date = new Date(noticeDate + "T00:00:00Z");
+        date.setUTCDate(date.getUTCDate() + 10);
+        const weekday = date.getUTCDay();
+        if (weekday === 6) {
+            date.setUTCDate(date.getUTCDate() + 2);
+        }
+        if (weekday === 0) {
+            date.setUTCDate(date.getUTCDate() + 1);
+        }
+        return date.toISOString().slice(0, 10);
+    }
+
+    function bindDueDateFields() {
+        const notice = view.querySelector('[name="notice_received_date"]');
+        const due = view.querySelector('[name="due_date"]');
+
+        notice.addEventListener("change", () => {
+            due.min = notice.value;
+            if (notice.value) {
+                due.value = suggestedDueDate(notice.value);
+            }
+        });
+        due.min = notice.value;
+    }
+
     // ==========================================
     // 8. SAVE AND UPDATE RECORDS
     // ==========================================
@@ -577,7 +568,7 @@ async function start() {
 
     const billTable = list => table(
 
-        "Customer|Month|Meter (m³)|Total Bill|Status|Actions",
+        "Customer|Month|Meter (m³)|Total Bill|Due Date|Status|Actions",
 
         list.map(b => [
 
@@ -619,11 +610,9 @@ async function start() {
                     </a>
                 `,
 
-            paid(b)
+            esc(b.due_date || "—"),
 
-                ? `<span class="paid">Paid</span>`
-
-                : `<span>Unpaid</span>`,
+            `<span class="${billStatus(b).toLowerCase()}">${billStatus(b)}</span>`,
 
             `
                 <a href="billing.html?reading=${b.id}">
@@ -728,7 +717,8 @@ async function start() {
 
                     ["Paid Bills", count],
 
-                    ["Unpaid Bills", current.length - count]
+                    ["Unpaid Bills", current.length - count],
+                    ["Overdue Bills", current.filter(b => billStatus(b) === "Overdue").length]
 
                 ].map(([label, value]) => `
 
@@ -1050,7 +1040,7 @@ async function start() {
                 <p>
 
                     Payment Status:
-                    ${paid(bill) ? "Paid" : "Unpaid"}
+                    ${billStatus(bill)}
 
                 </p>
 
@@ -1261,6 +1251,27 @@ async function start() {
                     )}
 
                     ${field(
+                        "Notice Received Date",
+                        "notice_received_date",
+                        b.notice_received_date || "",
+                        "date",
+                        ""
+                    )}
+
+                    ${field(
+                        "Due Date",
+                        "due_date",
+                        b.due_date || "",
+                        "date",
+                        ""
+                    )}
+
+                    <small>
+                        Due date defaults to 10 days after receipt, adjusted for weekends.
+                        Set the actual due date for holidays or a different provider deadline.
+                    </small>
+
+                    ${field(
 
                         "Remarks",
 
@@ -1300,6 +1311,8 @@ async function start() {
 
         `;
 
+
+        bindDueDateFields();
 
         return bind(async row => {
 
@@ -1355,7 +1368,8 @@ async function start() {
 
                 if (changed) {
 
-                    patch[name] = value;
+                    const isDueDateField = ["notice_received_date", "due_date"].includes(name);
+                    patch[name] = isDueDateField && !value ? null : value;
 
                 }
             }
@@ -1487,6 +1501,25 @@ async function start() {
                             )}
 
                             ${field(
+                                "Notice Received Date",
+                                "notice_received_date",
+                                "",
+                                "date"
+                            )}
+
+                            ${field(
+                                "Due Date",
+                                "due_date",
+                                "",
+                                "date"
+                            )}
+
+                            <small>
+                                Due date defaults to 10 days after receipt, adjusted for weekends.
+                                Set the actual due date for holidays or a different provider deadline.
+                            </small>
+
+                            ${field(
 
                                 "Remarks",
 
@@ -1533,6 +1566,8 @@ async function start() {
 
 
         if (active.length) {
+
+            bindDueDateFields();
 
             bind(async row => {
 
@@ -1734,6 +1769,8 @@ async function start() {
             billing_month: "Billing Month",
 
             reading_date: "Reading Date",
+            notice_received_date: "Notice Received Date",
+            due_date: "Due Date",
 
             meter_reading: "Meter Reading",
 
@@ -1975,6 +2012,11 @@ async function start() {
 
                 Meter Reading:
                 ${esc(b.meter_reading)} m³
+
+                <br>
+
+                Due Date:
+                ${esc(b.due_date || "—")}
 
             </p>
 

@@ -1,34 +1,61 @@
 # Escugar Water System 2026
 
-- GitHub owner: [meggcleofe](https://github.com/meggcleofe)
-- Supabase organization: Escugar Water System
-- VS Code folder: Escugar Water System 2026
+Escugar Water System is an internal web application for managing customer records, water bills, payments, and receipts. Authorized staff enter meter readings and bill amounts manually.
 
-Open the included Escugar Water System 2026.code-workspace file in VS Code. Select a project under Escugar Water System for the connection steps below.
+## Features
 
-## Try the demo on Windows
-Extract the ZIP. Open the extracted folder in VS Code. In its terminal run:
+- Administrator sign-in through Supabase Auth
+- Customer search by full name or unique account number, such as `WTR-000001`
+- Monthly billing with manually entered meter readings and bill amounts
+- Bill statuses of **Unpaid**, **Paid**, and **Overdue**
+- Payment records with a payment method and unique receipt reference, such as `WR-000042`
+- Printable receipts that can be saved as PDFs
+- Change history for record edits and an audit log for administrator sign-ins
 
-    py -m http.server 8112 --bind 127.0.0.1 --directory web
+## Tech Stack
 
-Alternatively use python instead of py, or use VS Code Live Server on web/index.html.
-Visit http://127.0.0.1:8112 and choose Open demo. Use fictional details only.
-Try Customers → Add customer → Billing → Save unpaid bill → Record payment → Print / Save PDF.
-Demo changes stay in this browser. Clear site data to reset. Demo records never upload to Supabase.
+| Tool | Role |
+| --- | --- |
+| HTML, CSS, and JavaScript | Frontend |
+| Supabase and PostgreSQL | Authentication and database |
+| Google Apps Script | Email receipt processing when configured |
+| Cloudflare Pages | Static site hosting |
+| Visual Studio Code | Development |
 
-## Connect your Supabase project
-1. Use a fresh development project or review setup.sql against existing tables first. It creates new tables and does not migrate existing records. Run setup.sql once in the Supabase SQL Editor.
-2. Create a confirmed email/password user in Authentication → Users. Copy the user's UUID. Run the final commented INSERT from setup.sql separately, removing the leading comment marks and replacing the placeholder with the UUID. Only add trusted staff. Each administrator has access to all customers. Disable public signups for this internal site.
-3. In web/config.js replace both empty strings. Example:
+## Supabase Setup
 
-       const projectURL = 'https://YOUR-REF.supabase.co', publishableKey = 'sb_publishable_REPLACE_ME';
+1. Open or create a development project under the **Escugar Water System** organization in Supabase.
+2. For a new database, run `setup.sql` in the Supabase SQL Editor. If the project already contains tables or records, review the schema and use the applicable upgrade scripts.
+3. In **Authentication → Users**, create a confirmed email and password user. Copy their user UUID.
+4. At the bottom of `setup.sql`, find the commented `INSERT` for `water_admins`. Remove the comment marks, replace the placeholder with the user's UUID, and run that statement separately. Disable public signups and grant administrator access only to trusted staff.
+5. In `web/config.js`, enter the project URL and publishable key.
 
-   Use the project URL and publishable key from Supabase. Never include a secret key, service role key, database password or admin password. The live app loads supabase-js v2 through jsDelivr and needs internet access.
-4. Reload the local site. Verify that it asks for credentials. Test with fictional data and check rows in the Table Editor. Confirm that a second user outside water_admins cannot read or write records. Test duplicate months, incorrect payment amounts, sign-out and printing before entering customer information.
-5. For Cloudflare Pages, deploy only the contents of web as static files, with index.html at the root. Use HTTPS. Keep backups and restrict project access.
+   ```js
+   const projectURL = 'https://YOUR-REF.supabase.co';
+   const publishableKey = 'sb_publishable_REPLACE_ME';
+   ```
 
-## Design
-The HTML entry points share app.js and style.css. Each bill stores a manually entered reading and peso total. One bill per customer per month. A matching full payment means Paid, otherwise Unpaid. The payment record is the single source of status. Staff can correct payment method and date. No partial payments, rate calculations, deletion or bill corrections in this version.
-Receipts are generated from current records on demand. Print or save a PDF locally. No files are uploaded to Storage. Later edits to customer details or payments affect reprints. Keep a PDF for an unchanged copy. Sample receipts are for internal tracking.
-Designed for a small customer list. Each page loads all accessible records. For larger data sets, move filtering to the server.
-Run node test.cjs from the extracted directory with Node 20+ for a simulated demo workflow test. This test uses a mock DOM and no live credentials.
+   Keep Supabase secret keys, service role keys, database passwords, and administrator credentials out of frontend files and GitHub commits.
+
+## Run Locally on Windows
+
+Open `Escugar Water System 2026.code-workspace` in VS Code. From the project folder, run:
+
+```powershell
+py -m http.server 8112 --bind 127.0.0.1 --directory web
+```
+
+Open [http://127.0.0.1:8112](http://127.0.0.1:8112) and sign in with your administrator account. If `py` is unavailable, use `python` in the same command. You can also open `web/index.html` with VS Code Live Server.
+
+## Billing Workflow
+
+1. Add a customer or find an existing customer by full name or account number.
+2. Create a monthly bill with the meter reading, total amount in pesos, and date the customer received the billing notice. The due date is set 10 days after receipt and moves to Monday if it falls on a weekend.
+3. Record the full payment and select the payment method. A bill remains **Unpaid** through its due date and becomes **Overdue** afterward if no full payment is recorded.
+4. Open the receipt to print it or save it as a PDF. Save a PDF at the time of payment if you need to preserve the original details, since reprints use current records.
+
+This version supports one bill per customer per month. Automatic consumption and rate calculations, partial payments, and online payments are outside the current scope.
+
+## Deploy to Cloudflare Pages
+
+Set `web` as the directory to publish so `index.html` is at the root of the deployed site. Use HTTPS and test sign-in, billing, payments, and receipt printing with fictional records before adding real customer information. Verify that a signed-in user outside `water_admins` cannot read or write customer, billing, or payment records.
