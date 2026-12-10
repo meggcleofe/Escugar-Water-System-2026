@@ -895,9 +895,11 @@ async function start() {
 
             document.querySelector("#rows").innerHTML = table(
 
-                "Name|Address|Contact|Status|Actions",
+                "Customer ID|Name|Address|Contact|Status|Actions",
 
                 filtered.map(c => [
+
+                    esc(c.account_number || c.id),
 
                     esc(c.full_name),
 
@@ -906,7 +908,6 @@ async function start() {
                     esc(c.contact_number),
 
                     esc(c.status),
-
                     `
 
                         <a href="customers.html?id=${c.id}">
