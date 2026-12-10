@@ -285,7 +285,7 @@ async function start() {
     const signed = (await unwrap(db.auth.getSession())).session;
 
 
-    if (!signed) {
+        if (!signed) {
 
         if (page !== "login") {
             return go("login");
@@ -293,18 +293,19 @@ async function start() {
 
         return loginPage(async data => {
 
-            await unwrap(
-                db.auth.signInWithPassword(data)
-            );
+            const { error } = await db.auth.signInWithPassword(data);
+
+            if (error?.code === "invalid_credentials") {
+                throw new Error("Incorrect email or password. Please try again.");
+            }
+
+            if (error) {
+                throw error;
+            }
 
             go("dashboard");
 
         });
-    }
-
-
-    if (page === "login") {
-        return go("dashboard");
     }
 
 
