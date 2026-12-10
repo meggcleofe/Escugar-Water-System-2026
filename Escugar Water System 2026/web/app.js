@@ -455,26 +455,34 @@ async function start() {
     // 8. SAVE AND UPDATE RECORDS
     // ==========================================
 
-    async function save(name, row, edit) {
+        async function save(name, row, edit) {
+        if (name === "billing_records") {
+            const existingBill = edit
+                ? bills.find(bill => bill.id === edit)
+                : null;
 
-        // Supabase database operations
+            const billingMonth = row.billing_month ?? existingBill?.billing_month;
+            const readingDate = row.reading_date ?? existingBill?.reading_date;
+
+            if (
+                !billingMonth ||
+                !readingDate ||
+                readingDate.slice(0, 7) !== billingMonth.slice(0, 7)
+            ) {
+                throw new Error(
+                    "The reading date must be within the selected billing month."
+                );
+            }
+        }
 
         const query = edit
-
             ? db.from(name)
                 .update(row)
                 .eq("id", edit)
-
             : db.from(name)
                 .insert(row);
 
-
-        await unwrap(
-
-            query.select("id").single()
-
-        );
-
+        await unwrap(query.select("id").single());
     }
 
 
