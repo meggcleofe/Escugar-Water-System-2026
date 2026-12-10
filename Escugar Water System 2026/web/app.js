@@ -880,16 +880,14 @@ async function start() {
         );
 
 
-        search.oninput = () => {
+           search.oninput = () => {
+
+            const query = search.value.trim().toLowerCase();
 
             const filtered = customers.filter(c =>
-
-                (c.full_name + " " + c.address)
-
+                `${c.account_number || c.id} ${c.full_name} ${c.address}`
                     .toLowerCase()
-
-                    .includes(search.value.toLowerCase())
-
+                    .includes(query)
             );
 
 
@@ -2192,6 +2190,8 @@ async function start() {
                     ${String(
                         p.receipt_number
                     ).padStart(6, "0")}
+
+                    <p><b>Customer ID:</b> ${esc(c.account_number || c.id)}</p>
 
                     ${detail}
 
