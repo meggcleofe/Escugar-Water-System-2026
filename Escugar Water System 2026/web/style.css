@@ -424,4 +424,10 @@ span {
         border: none;
     }
 } 
+.billing-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
 

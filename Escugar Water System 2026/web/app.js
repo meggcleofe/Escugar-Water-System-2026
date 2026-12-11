@@ -1667,20 +1667,26 @@ async function start() {
 
                 <div class="bar">
 
-                    ${select(
+                        <div class="billing-filters">
+                        ${select(
+                            "Customer",
+                            "filter",
+                            [["", "All Customers"], ...choices],
+                            id
+                        )}
 
-                        "Customer",
-
-                        "filter",
-
-                        [
-                            ["", "All Customers"],
-                            ...choices
-                        ],
-
-                        id
-
-                    )}
+                        ${history ? select(
+                            "Bill Status",
+                            "bill_status_filter",
+                            [
+                                ["", "All Statuses"],
+                                ["Unpaid", "Unpaid"],
+                                ["Paid", "Paid"],
+                                ["Overdue", "Overdue"]
+                            ],
+                            ""
+                        ) : ""}
+                    </div>
 
                     <a
                         class="btn"
@@ -1689,7 +1695,6 @@ async function start() {
                     >
                         + New Bill
                     </a>
-
                 </div>
 
                 <div id="rows"></div>
@@ -1703,7 +1708,11 @@ async function start() {
             'select[name="filter"]'
         );
 
+            const statusFilter = document.querySelector(
+            'select[name="bill_status_filter"]'
+        );
 
+        
         filter.onchange = () => {
 
             const filteredBills = bills.filter(b =>
@@ -1722,7 +1731,15 @@ async function start() {
                     !paid(b)
                 )
 
+                                &&
+
+                (
+                    !statusFilter?.value ||
+                    billStatus(b) === statusFilter.value
+                )
+
             );
+            
 
 
             document.querySelector("#rows").innerHTML =
@@ -1740,6 +1757,8 @@ async function start() {
                     : "billing.html";
 
         };
+
+        statusFilter?.addEventListener("change", filter.onchange);
 
 
         filter.onchange();
