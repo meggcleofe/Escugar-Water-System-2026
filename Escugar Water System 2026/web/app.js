@@ -1220,10 +1220,24 @@ async function start() {
 
                     )}
 
+
+                        ${!locked && b.previous_meter_reading != null
+                        ? field(
+                            "Previous Meter Reading (m³)",
+                            "previous_meter_reading",
+                            b.previous_meter_reading,
+                            "number",
+                            'required min="0" step="0.001"'
+                        )
+                        : `<label>
+                            Previous Meter Reading (m³)
+                            <input type="text" value="${esc(b.previous_meter_reading ?? "—")}" readonly>
+                        </label>`
+                    }
+
                     ${field(
 
-                        "Water Meter Reading (m³)",
-
+                        "Present Meter Reading (m³)",
                         "meter_reading",
 
                         b.meter_reading,
@@ -1233,6 +1247,7 @@ async function start() {
                         'required min="0" step="0.001"'
 
                     )}
+                    
 
                     ${field(
 
@@ -1362,7 +1377,8 @@ async function start() {
 
             for (const [name, value] of Object.entries(row)) {
 
-                const numeric = [
+                    const numeric = [
+                    "previous_meter_reading",
                     "meter_reading",
                     "total_bill"
                 ].includes(name);
@@ -1482,9 +1498,9 @@ async function start() {
 
                             ${field(
 
-                                "Water Meter Reading (m³)",
+                                "Previous Meter Reading (m³)",
 
-                                "meter_reading",
+                                "previous_meter_reading",
 
                                 "",
 
@@ -1494,19 +1510,34 @@ async function start() {
 
                             )}
 
-                            ${field(
-
-                                "Total Bill (₱)",
-
-                                "total_bill",
-
+                             ${field(
+                                "Current Meter Reading (m³)",
+                                "meter_reading",
                                 "",
-
                                 "number",
+                                'required min="0" step="0.001"'
+                             )}
 
-                                'required min="0.01" step="0.01"'
+                            
 
-                            )}
+                            <label>
+                            Billable Usage (m³)
+                            <input id="billUsage" type="text" value="—" readonly>
+                            </label>
+
+                            ${field("Bill Amount (₱)", "total_bill", "", "number", "readonly")}
+
+                            <label>
+                            Total Amount of Payment
+                            <input type="text" value="${pesos(0)}" readonly>
+                            </label>
+
+
+                            <label>
+                            Balance (₱)
+                           <input id="billBalance" type="text" value="—" readonly>
+                           </label>
+                           <p id="billCalculationNotice" role="status"></p>
 
                             ${field(
                                 "Notice Received Date",
@@ -1577,8 +1608,93 @@ async function start() {
 
             bindDueDateFields();
 
+            const form = view.querySelector("form");
+            const customerInput = form.elements.customer_id;
+            const monthInput = form.elements.billing_month;
+            const dateInput = form.elements.reading_date;
+            const previousInput = form.elements.previous_meter_reading;
+            const currentInput = form.elements.meter_reading;
+            const amountInput = form.elements.total_bill;
+            const usageOutput = form.querySelector("#billUsage");
+            const balanceOutput = form.querySelector("#billBalance");
+            const notice = form.querySelector("#billCalculationNotice");
+
+            const ratesInCentavos = [
+                [10, 0], [20, 2365], [30, 2545], [40, 2780], [50, 3065],
+                [60, 3410], [70, 3682], [100, 3800], [140, 4000],
+                [Infinity, 4300]
+            ];
+
+            function calculateBill() {
+                if (!previousInput.value || !currentInput.value ||
+                    !previousInput.validity.valid || !currentInput.validity.valid) {
+                    throw new Error("Enter valid previous and current meter readings.");
+                }
+
+                const previous = Math.round(previousInput.valueAsNumber * 1000);
+                const current = Math.round(currentInput.valueAsNumber * 1000);
+
+                if (current < previous) {
+                    throw new Error("Current reading cannot be lower than the previous reading.");
+                }
+
+                const used = Math.round((current - previous) / 1000);
+
+                if (used === 0) {
+                    throw new Error("Zero billable usage needs review before saving.");
+                }
+
+                const [, rate] = ratesInCentavos.find(([limit]) => used <= limit);
+                const amount = (22500 + Math.max(used - 10, 0) * rate) / 100;
+
+                return { used, amount };
+            }
+
+            function updatePreview() {
+                amountInput.value = "";
+                usageOutput.value = "—";
+                balanceOutput.value = "—";
+                notice.textContent = "";
+
+                if (!previousInput.value || !currentInput.value) return;
+
+                try {
+                    const { used, amount } = calculateBill();
+                    amountInput.value = amount.toFixed(2);
+                    usageOutput.value = used + " m³";
+                    balanceOutput.value = pesos(amount);
+                } catch (error) {
+                    notice.textContent = error.message;
+                }
+            }
+
+            function loadPreviousReading() {
+                const billingMonth = monthInput.value + "-01";
+                const latest = bills
+                    .filter(bill =>
+                        bill.customer_id === customerInput.value &&
+                        bill.billing_month < billingMonth &&
+                        bill.reading_date < dateInput.value
+                    )
+                    .sort((a, b) => b.reading_date.localeCompare(a.reading_date))[0];
+
+                previousInput.value = latest?.meter_reading ?? "";
+                previousInput.readOnly = Boolean(latest);
+                updatePreview();
+            }
+
+            for (const input of [customerInput, monthInput, dateInput]) {
+                input.addEventListener("change", loadPreviousReading);
+            }
+
+            previousInput.addEventListener("input", updatePreview);
+            currentInput.addEventListener("input", updatePreview);
+            loadPreviousReading();
+
             bind(async row => {
 
+                const { amount } = calculateBill();
+                row.total_bill = amount.toFixed(2);
                 row.billing_month += "-01";
 
 
@@ -1696,6 +1812,28 @@ async function start() {
                         + New Bill
                     </a>
                 </div>
+                            
+                       ${history ? `
+                    <div class="bar bill-report-controls">
+                        <label>
+                            Report Period
+                            <select id="billReportPeriod">
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="monthly">Monthly</option>
+                            </select>
+                        </label>
+
+                        <label>
+                            Reading Date
+                            <input id="billReportDate" type="date" value="${today}" required>
+                        </label>
+
+                        <button id="printBillHistory" type="button">
+                            Print / Save PDF
+                        </button>
+                    </div>
+                ` : ""}
 
                 <div id="rows"></div>
 
@@ -1762,6 +1900,79 @@ async function start() {
 
 
         filter.onchange();
+
+            if (history) {
+            const reportDate = view.querySelector("#billReportDate");
+            const reportPeriod = view.querySelector("#billReportPeriod");
+            const printButton = view.querySelector("#printBillHistory");
+
+            printButton.addEventListener("click", () => {
+                if (!reportDate.reportValidity()) return;
+
+                const start = new Date(reportDate.value + "T00:00:00Z");
+                const end = new Date(start);
+
+                if (reportPeriod.value === "weekly") {
+                    const daysSinceMonday = (start.getUTCDay() + 6) % 7;
+                    start.setUTCDate(start.getUTCDate() - daysSinceMonday);
+                    end.setTime(start.getTime());
+                    end.setUTCDate(end.getUTCDate() + 6);
+                }
+
+                if (reportPeriod.value === "monthly") {
+                    start.setUTCDate(1);
+                    end.setUTCMonth(end.getUTCMonth() + 1, 0);
+                }
+
+                const from = start.toISOString().slice(0, 10);
+                const to = end.toISOString().slice(0, 10);
+                const status = view.querySelector('[name="bill_status_filter"]')?.value || "";
+
+                const rows = bills
+                    .filter(bill =>
+                        bill.reading_date >= from &&
+                        bill.reading_date <= to &&
+                        (!filter.value || bill.customer_id === filter.value) &&
+                        (!status || billStatus(bill) === status)
+                    )
+                    .map(bill => {
+                        const person = customer(bill);
+
+                        return [
+                            esc(person?.account_number || bill.customer_id),
+                            esc(person?.full_name ?? "—"),
+                            esc(bill.billing_month.slice(0, 7)),
+                            esc(bill.previous_meter_reading ?? "—"),
+                            esc(bill.meter_reading ?? "—"),
+                            esc(bill.consumption_m3 ?? "—"),
+                            pesos(bill.total_bill),
+                            esc(bill.due_date || "—"),
+                            esc(billStatus(bill))
+                        ];
+                    });
+
+                const report = document.createElement("div");
+                report.id = "billHistoryPrint";
+                report.innerHTML = `
+                    <h1>Escugar Water System — ${esc(reportPeriod.selectedOptions[0].textContent)} Bill History</h1>
+                    <p>Reading dates ${from} to ${to} · Status ${esc(status || "All Statuses")} · ${rows.length} bill(s)</p>
+                    ${table(
+                        "Customer ID|Full Name|Month|Previous (m³)|Present (m³)|Billable Usage (m³)|Total Bill|Due Date|Status",
+                        rows
+                    )}
+                `;
+
+                document.body.append(report);
+                document.body.classList.add("printing-bill-history");
+
+                window.addEventListener("afterprint", () => {
+                    document.body.classList.remove("printing-bill-history");
+                    report.remove();
+                }, { once: true });
+
+                window.print();
+            });
+        }
     }
 
 
@@ -2009,44 +2220,43 @@ async function start() {
 
 
         const c = customer(b);
-
         const p = paid(b);
+        const amountPaid = Number(p?.amount_paid ?? 0);
+
+        const balance = Math.max(
+            0,
+            Math.round(Number(b.total_bill) * 100) - Math.round(amountPaid * 100)
+        ) / 100;
 
 
-        const detail = `
-
+            const detail = `
             <p>
-
-                <b>${esc(c.full_name)}</b>
-
-                <br>
-
+                <b>${esc(c.full_name)}</b><br>
                 ${esc(c.address)}
-
             </p>
 
             <p>
+                Billing Month: ${b.billing_month.slice(0, 7)}<br>
+                Reading Date: ${esc(b.reading_date)}<br>
 
-                Billing Month:
-                ${b.billing_month.slice(0, 7)}
+                ${b.previous_meter_reading == null ? "" : `
+                    Previous Meter Reading: ${esc(b.previous_meter_reading)} m³<br>
+                `}
 
-                <br>
+                Current Meter Reading: ${esc(b.meter_reading)} m³<br>
 
-                Reading Date:
-                ${b.reading_date}
+                ${b.consumption_m3 == null ? "" : `
+                    Billable Usage: ${esc(b.consumption_m3)} m³<br>
+                `}
 
-                <br>
-
-                Meter Reading:
-                ${esc(b.meter_reading)} m³
-
-                <br>
-
-                Due Date:
-                ${esc(b.due_date || "—")}
-
+                Due Date: ${esc(b.due_date || "—")}
             </p>
 
+            <p>
+                Bill Amount: ${pesos(b.total_bill)}<br>
+                Total Amount of Payment: ${pesos(amountPaid)}<br>
+                Balance: ${pesos(balance)}
+            </p>
         `;
 
 
@@ -2064,11 +2274,6 @@ async function start() {
 
                     ${detail}
 
-                    <h2>
-
-                        Total Bill: ${pesos(b.total_bill)}
-
-                    </h2>
 
                     <a href="billing.html?edit=${b.id}">
 
