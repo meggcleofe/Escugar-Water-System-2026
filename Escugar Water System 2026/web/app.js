@@ -416,7 +416,15 @@ async function start() {
 
         payment => payment.billing_id === bill.id
 
-    );
+    ); 
+
+        function earlierUnpaidBills(customerId, billingMonth) {
+        return bills.filter(bill =>
+            bill.customer_id === customerId &&
+            bill.billing_month < billingMonth &&
+            !paid(bill)
+        );
+    }
 
 
     const billStatus = bill => {
@@ -672,18 +680,11 @@ async function start() {
     );
 
 
-    // Customer dropdown options
+    // Customer dropdown options :>>
 
-    const choices = customers.map(c => [
-
+        const choices = customers.map(c => [
         c.id,
-
-        c.full_name +
-        " • " +
-        c.address +
-        " • " +
-        c.id.slice(0, 6)
-
+        `${c.account_number || "Account number missing"} — ${c.full_name}`
     ]);
 
 
@@ -795,7 +796,14 @@ async function start() {
 
                 </h2>
 
-                <form>
+                <form> 
+                        ${field(
+                        "Account Number",
+                        "account_number",
+                        c.account_number ?? "",
+                        "text",
+                        'required placeholder="00012"'
+                    )}
 
                     ${field(
                         "Full Name",
@@ -893,7 +901,7 @@ async function start() {
 
             document.querySelector("#rows").innerHTML = table(
 
-                "Customer ID|Name|Address|Contact|Status|Actions",
+                "Account Number|Name|Address|Contact|Status|Actions",
 
                 filtered.map(c => [
 
@@ -942,6 +950,16 @@ async function start() {
 
 
         bind(async row => {
+
+            const accountNumber = row.account_number.trim().toUpperCase();
+
+            if (!/^(ACCT-)?[0-9]{5}$/.test(accountNumber)) {
+                throw new Error("Enter exactly five digits, such as 00012.");
+            }
+
+            row.account_number = accountNumber.startsWith("ACCT-")
+                ? accountNumber
+                : "ACCT-" + accountNumber;
 
             row.full_name = row.full_name.trim();
 
@@ -1511,7 +1529,7 @@ async function start() {
                             )}
 
                              ${field(
-                                "Current Meter Reading (m³)",
+                                "Present Meter Reading (m³)",
                                 "meter_reading",
                                 "",
                                 "number",
@@ -1536,7 +1554,21 @@ async function start() {
                             <label>
                             Balance (₱)
                            <input id="billBalance" type="text" value="—" readonly>
-                           </label>
+                           </label> 
+
+
+                            <label>
+                            Previous Balance (₱)
+                            <input id="previousBillBalance" type="text" value="—" readonly>
+                            </label>
+
+                            <label>
+                                Total Due (₱)
+                                <input id="totalBillDue" type="text" value="—" readonly>
+                            </label>
+
+
+
                            <p id="billCalculationNotice" role="status"></p>
 
                             ${field(
@@ -1617,6 +1649,8 @@ async function start() {
             const amountInput = form.elements.total_bill;
             const usageOutput = form.querySelector("#billUsage");
             const balanceOutput = form.querySelector("#billBalance");
+            const previousBalanceOutput = form.querySelector("#previousBillBalance");
+            const totalDueOutput = form.querySelector("#totalBillDue");
             const notice = form.querySelector("#billCalculationNotice");
 
             const ratesInCentavos = [
@@ -1628,14 +1662,14 @@ async function start() {
             function calculateBill() {
                 if (!previousInput.value || !currentInput.value ||
                     !previousInput.validity.valid || !currentInput.validity.valid) {
-                    throw new Error("Enter valid previous and current meter readings.");
+                    throw new Error("Enter valid previous and present meter readings.");
                 }
 
                 const previous = Math.round(previousInput.valueAsNumber * 1000);
                 const current = Math.round(currentInput.valueAsNumber * 1000);
 
                 if (current < previous) {
-                    throw new Error("Current reading cannot be lower than the previous reading.");
+                    throw new Error("Present reading cannot be lower than the previous reading.");
                 }
 
                 const used = Math.round((current - previous) / 1000);
@@ -1654,7 +1688,27 @@ async function start() {
                 amountInput.value = "";
                 usageOutput.value = "—";
                 balanceOutput.value = "—";
-                notice.textContent = "";
+                notice.textContent = ""; 
+
+                const customerId = customerInput.value;
+                const billingMonth = monthInput.value + "-01";
+
+                const previousBalanceCents = bills
+                    .filter(bill =>
+                        bill.customer_id === customerId &&
+                        bill.billing_month < billingMonth &&
+                        !paid(bill)
+                    )
+                    .reduce((sum, bill) =>
+                        sum + Math.round(Number(bill.total_bill) * 100), 0
+                    );
+
+                previousBalanceOutput.value = customerId && monthInput.value
+                    ? pesos(previousBalanceCents / 100)
+                    : "—";
+
+                totalDueOutput.value = "—";
+
 
                 if (!previousInput.value || !currentInput.value) return;
 
@@ -1663,6 +1717,9 @@ async function start() {
                     amountInput.value = amount.toFixed(2);
                     usageOutput.value = used + " m³";
                     balanceOutput.value = pesos(amount);
+                    totalDueOutput.value = pesos(
+                    (previousBalanceCents + Math.round(amount * 100)) / 100
+                    );
                 } catch (error) {
                     notice.textContent = error.message;
                 }
@@ -1683,13 +1740,32 @@ async function start() {
                 updatePreview();
             }
 
+            
+            function fillPreviousBalance() {
+                const previousBalanceCents = earlierUnpaidBills(
+                    customerInput.value,
+                    monthInput.value + "-01"
+                ).reduce((sum, bill) =>
+                    sum + Math.round(Number(bill.total_bill) * 100), 0
+                );
+
+                previousBalanceOutput.value = (previousBalanceCents / 100).toFixed(2);
+            }
+
             for (const input of [customerInput, monthInput, dateInput]) {
-                input.addEventListener("change", loadPreviousReading);
+                input.addEventListener("change", () => {
+                    if (input !== dateInput) fillPreviousBalance();
+                    loadPreviousReading();
+                });
             }
 
             previousInput.addEventListener("input", updatePreview);
-            currentInput.addEventListener("input", updatePreview);
-            loadPreviousReading();
+            currentInput.addEventListener("input", updatePreview); 
+
+            fillPreviousBalance();
+            loadPreviousReading(); 
+
+
 
             bind(async row => {
 
@@ -1835,6 +1911,8 @@ async function start() {
                     </div>
                 ` : ""}
 
+                ${history ? '<p id="accountBalanceSummary" role="status" hidden></p>' : ""}
+
                 <div id="rows"></div>
 
             </section>
@@ -1884,6 +1962,21 @@ async function start() {
 
                 billTable(filteredBills);
 
+                const accountSummary = view.querySelector("#accountBalanceSummary");
+
+            if (accountSummary) {
+                const customerId = filter.value;
+                const outstandingCents = bills
+                    .filter(bill => bill.customer_id === customerId && !paid(bill))
+                    .reduce((sum, bill) =>
+                        sum + Math.round(Number(bill.total_bill) * 100), 0
+                    );
+
+                accountSummary.hidden = !customerId;
+                accountSummary.textContent =
+                    `Outstanding Balance: ${pesos(outstandingCents / 100)}`;
+            }
+
 
             document.querySelector("#newBill").href =
 
@@ -1926,7 +2019,27 @@ async function start() {
 
                 const from = start.toISOString().slice(0, 10);
                 const to = end.toISOString().slice(0, 10);
-                const status = view.querySelector('[name="bill_status_filter"]')?.value || "";
+                const status = view.querySelector('[name="bill_status_filter"]')?.value || ""; 
+
+                const paidBillIds = new Set(payments.map(payment => payment.billing_id));
+                const remainingByCustomer = new Map();
+                const shownCustomers = new Set();
+
+                for (const bill of bills) {
+                    if (paidBillIds.has(bill.id)) continue;
+
+                    const previous = remainingByCustomer.get(bill.customer_id) ?? 0;
+                    remainingByCustomer.set(
+                        bill.customer_id,
+                        previous + Math.round(Number(bill.total_bill) * 100)
+                    );
+                } 
+
+                const totals = { usage: 0, usageCount: 0, bill: 0, prior: 0, balance: 0 };
+                const reportMoney = cents => (cents / 100).toLocaleString("en-PH", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                });
 
                 const rows = bills
                     .filter(bill =>
@@ -1936,7 +2049,56 @@ async function start() {
                         (!status || billStatus(bill) === status)
                     )
                     .map(bill => {
-                        const person = customer(bill);
+                        const person = customer(bill); 
+
+                        //receipt for two overdue
+
+                        const payment = paid(bill);
+                        const group = payment?.payment_batch_id
+                            ? bills
+                                .filter(item => item.customer_id === bill.customer_id)
+                                .map(item => ({ item, payment: paid(item) }))
+                                .filter(entry =>
+                                    entry.payment?.payment_batch_id === payment.payment_batch_id
+                                )
+                            : [];
+
+                        const previousRows = group.some(entry =>
+                            entry.item.billing_month > bill.billing_month
+                        )
+                            ? []
+                            : group.filter(entry =>
+                                entry.item.billing_month < bill.billing_month
+                            );
+
+                        const previousMonths = previousRows
+                            .map(entry => entry.item.billing_month.slice(0, 7))
+                            .sort()
+                            .join(", ");
+
+                        const previousPaidCents = previousRows.reduce((sum, entry) =>
+                            sum + Math.round(Number(entry.payment.amount_paid) * 100), 0
+                        ); 
+
+
+                        const firstRowForCustomer = !shownCustomers.has(bill.customer_id);
+                        shownCustomers.add(bill.customer_id);
+
+                        const billCents = Math.round(Number(bill.total_bill) * 100);
+                        const balanceCents = firstRowForCustomer
+                            ? (remainingByCustomer.get(bill.customer_id) ?? 0)
+                            : null;
+
+                        if (bill.consumption_m3 != null) {
+                            totals.usage += Number(bill.consumption_m3);
+                            totals.usageCount++;
+                        }
+
+                        totals.bill += billCents;
+                        totals.prior += previousPaidCents;
+                        totals.balance += balanceCents ?? 0;
+
+
 
                         return [
                             esc(person?.account_number || bill.customer_id),
@@ -1945,22 +2107,64 @@ async function start() {
                             esc(bill.previous_meter_reading ?? "—"),
                             esc(bill.meter_reading ?? "—"),
                             esc(bill.consumption_m3 ?? "—"),
-                            pesos(bill.total_bill),
+                            reportMoney(billCents),
+                            esc(previousMonths || "None"),
+                            reportMoney(previousPaidCents),
                             esc(bill.due_date || "—"),
-                            esc(billStatus(bill))
+                            esc(billStatus(bill)),
+                            balanceCents === null ? "—" : reportMoney(balanceCents)
+                            
+
+
                         ];
                     });
 
                 const report = document.createElement("div");
                 report.id = "billHistoryPrint";
-                report.innerHTML = `
-                    <h1>Escugar Water System — ${esc(reportPeriod.selectedOptions[0].textContent)} Bill History</h1>
-                    <p>Reading dates ${from} to ${to} · Status ${esc(status || "All Statuses")} · ${rows.length} bill(s)</p>
-                    ${table(
-                        "Customer ID|Full Name|Month|Previous (m³)|Present (m³)|Billable Usage (m³)|Total Bill|Due Date|Status",
+
+                    report.innerHTML = `
+                    <div class="bill-print-heading">
+                        <div>
+                            <h1>Escugar Water System</h1>
+                            <p>${esc(reportPeriod.selectedOptions[0].textContent)} Bill History</p>
+                        </div>
+                        <div class="bill-print-meta">
+                            <p>Reading dates: ${from} to ${to}</p>
+                            <p>Status: ${esc(status || "All statuses")} · ${rows.length} bill(s)</p>
+                        </div>
+                    </div>
+
+                    ${rows.length ? table(
+                        "Account|Full name|Month|Prev.|Pres.|Use|Bill amt|Prior paid|Prior bal.|Due date|Status|Balance",
                         rows
-                    )}
+                    ) : "<p>No bills match this period and filters.</p>"}
+
+                    <p class="bill-print-note">
+                        Readings and use in m³. Amounts in PHP. Balance is shown once per account
+                        as of ${today}.
+                        ${totals.usageCount < rows.length ? "Usage total excludes bills with no saved usage." : ""}
+                    </p>
                 `;
+
+                const reportTable = report.querySelector("table");
+
+                if (reportTable) {
+                    reportTable.createTFoot().innerHTML = `
+                        <tr>
+                            <td colspan="3">Total: ${rows.length} bill(s)</td>
+                            <td></td>
+                            <td></td>
+                            <td>${totals.usageCount ? totals.usage : "—"}</td>
+                            <td>${reportMoney(totals.bill)}</td>
+                            <td></td>
+                            <td>${reportMoney(totals.prior)}</td>
+                            <td></td>
+                            <td></td>
+                            <td>${reportMoney(totals.balance)}</td>
+                        </tr>
+                    `;
+                }
+                
 
                 document.body.append(report);
                 document.body.classList.add("printing-bill-history");
@@ -2229,6 +2433,29 @@ async function start() {
         ) / 100;
 
 
+        const receiptEntries = page === "receipt" && p?.payment_batch_id
+            ? bills
+                .filter(bill => bill.customer_id === b.customer_id)
+                .map(bill => ({ bill, payment: paid(bill) }))
+                .filter(entry => entry.payment?.payment_batch_id === p.payment_batch_id)
+                .sort((a, z) => a.bill.billing_month.localeCompare(z.bill.billing_month))
+            : [];
+
+        const isCombinedReceipt = receiptEntries.length > 1;
+        const latestEntry = receiptEntries.at(-1);
+
+        if (isCombinedReceipt && latestEntry.bill.id !== b.id) {
+            location.replace("receipt.html?id=" + encodeURIComponent(latestEntry.bill.id));
+            return;
+        }
+
+        const receiptTotal = isCombinedReceipt
+            ? receiptEntries.reduce((sum, entry) =>
+                sum + Math.round(Number(entry.payment.amount_paid) * 100), 0
+            ) / 100
+            : amountPaid;
+
+
             const detail = `
             <p>
                 <b>${esc(c.full_name)}</b><br>
@@ -2243,7 +2470,7 @@ async function start() {
                     Previous Meter Reading: ${esc(b.previous_meter_reading)} m³<br>
                 `}
 
-                Current Meter Reading: ${esc(b.meter_reading)} m³<br>
+                Present Meter Reading: ${esc(b.meter_reading)} m³<br>
 
                 ${b.consumption_m3 == null ? "" : `
                     Billable Usage: ${esc(b.consumption_m3)} m³<br>
@@ -2252,15 +2479,40 @@ async function start() {
                 Due Date: ${esc(b.due_date || "—")}
             </p>
 
-            <p>
-                Bill Amount: ${pesos(b.total_bill)}<br>
-                Total Amount of Payment: ${pesos(amountPaid)}<br>
-                Balance: ${pesos(balance)}
-            </p>
+            ${isCombinedReceipt ? `
+                <p>
+                    <b>Bills Covered</b>
+                    ${receiptEntries.map(({ bill, payment }) => {
+                        const overdue = bill.due_date && bill.due_date < payment.payment_date;
+                        const label = bill.id === b.id
+                            ? "Current bill"
+                            : overdue ? "Previous overdue bill" : "Previous bill";
+
+                        return `
+                            ${esc(bill.billing_month.slice(0, 7))} · ${label} ·
+                            ${pesos(payment.amount_paid)}<br>
+                            <small>${esc(payment.payment_method)} · ${esc(payment.payment_date)}</small>
+                        `;
+                    }).join("<br>")}
+                </p>
+            ` : `
+                <p>
+                    Bill Amount: ${pesos(b.total_bill)}<br>
+                    Total Amount of Payment: ${pesos(amountPaid)}<br>
+                    Balance: ${pesos(balance)}
+                </p>
+            `}
+          
         `;
 
 
-        if (page === "payments") {
+        if (page === "payments") { 
+
+            const olderBills = p ? [] : earlierUnpaidBills(b.customer_id, b.billing_month);
+            const combinedBills = [...olderBills, b];
+            const combinedAmount = combinedBills.reduce((sum, bill) =>
+                sum + Math.round(Number(bill.total_bill) * 100), 0
+            ) / 100;
 
             view.innerHTML = `
 
@@ -2332,6 +2584,17 @@ async function start() {
 
                         )}
 
+                            ${olderBills.length ? select(
+                            "Payment Covers",
+                            "payment_scope",
+                            [
+                                ["current", "This bill only — " + pesos(b.total_bill)],
+                                ["both", "This bill + previous balance — " + pesos(combinedAmount)]
+                            ],
+                            "current"
+                        ) : ""}
+
+
                         <button type="submit">
 
                             ${p
@@ -2352,6 +2615,29 @@ async function start() {
 
 
             bind(async row => {
+
+                const payBoth = row.payment_scope === "both";
+                delete row.payment_scope;
+
+                if (payBoth) {
+                    if (p || !olderBills.length) {
+                        throw new Error("Refresh Billing History and check the unpaid bills.");
+                    }
+
+                    const paymentBatchId = crypto.randomUUID();
+
+                    await unwrap(db.from("payments").insert(
+                        combinedBills.map(bill => ({
+                            ...row,
+                            billing_id: bill.id,
+                            amount_paid: bill.total_bill,
+                            payment_batch_id: paymentBatchId
+                        }))
+                    ));
+
+                    location.href = "receipt.html?id=" + encodeURIComponent(b.id);
+                    return;
+                }
 
                 if (!p) {
 
@@ -2415,28 +2701,19 @@ async function start() {
                         p.receipt_number
                     ).padStart(6, "0")}
 
-                    <p><b>Customer ID:</b> ${esc(c.account_number || c.id)}</p>
+                    <p><b>Account Number:</b> ${esc(c.account_number || c.id)}</p>
 
                     ${detail}
 
-                    <p>
+                        ${isCombinedReceipt ? "" : `
+                        <p>
+                            Payment Method: ${esc(p.payment_method)}<br>
+                            Payment Date: ${esc(p.payment_date)}
+                        </p>
+                    `}
 
-                        Payment Method:
-                        ${esc(p.payment_method)}
+                    <h2>Total Paid: ${pesos(receiptTotal)}</h2>
 
-                        <br>
-
-                        Payment Date:
-                        ${p.payment_date}
-
-                    </p>
-
-                    <h2>
-
-                        Paid in Full:
-                        ${pesos(p.amount_paid)}
-
-                    </h2>
 
                     <button>
 
