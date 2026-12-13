@@ -1897,6 +1897,7 @@ async function start() {
                                 <option value="daily">Daily</option>
                                 <option value="weekly">Weekly</option>
                                 <option value="monthly">Monthly</option>
+                                <option value="yearly">Yearly</option>
                             </select>
                         </label>
 
@@ -2015,157 +2016,183 @@ async function start() {
                 if (reportPeriod.value === "monthly") {
                     start.setUTCDate(1);
                     end.setUTCMonth(end.getUTCMonth() + 1, 0);
+                } 
+
+                    if (reportPeriod.value === "yearly") {
+                    start.setUTCMonth(0, 1);
+                    end.setUTCMonth(11, 31);
                 }
 
                 const from = start.toISOString().slice(0, 10);
                 const to = end.toISOString().slice(0, 10);
                 const status = view.querySelector('[name="bill_status_filter"]')?.value || ""; 
 
-                const paidBillIds = new Set(payments.map(payment => payment.billing_id));
-                const remainingByCustomer = new Map();
-                const shownCustomers = new Set();
+                                const paymentByBill = new Map(
+                    payments.map(payment => [payment.billing_id, payment])
+                );
 
-                for (const bill of bills) {
-                    if (paidBillIds.has(bill.id)) continue;
-
-                    const previous = remainingByCustomer.get(bill.customer_id) ?? 0;
-                    remainingByCustomer.set(
-                        bill.customer_id,
-                        previous + Math.round(Number(bill.total_bill) * 100)
-                    );
-                } 
-
-                const totals = { usage: 0, usageCount: 0, bill: 0, prior: 0, balance: 0 };
+                const toCents = amount => Math.round(Number(amount ?? 0) * 100);
                 const reportMoney = cents => (cents / 100).toLocaleString("en-PH", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 });
 
-                const rows = bills
+                const selectedBills = bills
                     .filter(bill =>
                         bill.reading_date >= from &&
                         bill.reading_date <= to &&
                         (!filter.value || bill.customer_id === filter.value) &&
                         (!status || billStatus(bill) === status)
                     )
-                    .map(bill => {
-                        const person = customer(bill); 
+                    .sort((a, b) => b.billing_month.localeCompare(a.billing_month));
 
-                        //receipt for two overdue
+                const displayedBillIds = new Set(selectedBills.map(bill => bill.id));
+                const countedPriorBillIds = new Set();
 
-                        const payment = paid(bill);
-                        const group = payment?.payment_batch_id
-                            ? bills
-                                .filter(item => item.customer_id === bill.customer_id)
-                                .map(item => ({ item, payment: paid(item) }))
-                                .filter(entry =>
-                                    entry.payment?.payment_batch_id === payment.payment_batch_id
-                                )
-                            : [];
+                const totals = {
+                    usage: 0,
+                    usageCount: 0,
+                    present: 0,
+                    previous: 0,
+                    amount: 0,
+                    paid: 0
+                };
 
-                        const previousRows = group.some(entry =>
-                            entry.item.billing_month > bill.billing_month
-                        )
-                            ? []
-                            : group.filter(entry =>
-                                entry.item.billing_month < bill.billing_month
-                            );
+                const rows = selectedBills.map((bill, index) => {
+                    const person = customer(bill);
+                    const payment = paymentByBill.get(bill.id);
+                    const batchId = payment?.payment_batch_id;
 
-                        const previousMonths = previousRows
-                            .map(entry => entry.item.billing_month.slice(0, 7))
-                            .sort()
-                            .join(", ");
-
-                        const previousPaidCents = previousRows.reduce((sum, entry) =>
-                            sum + Math.round(Number(entry.payment.amount_paid) * 100), 0
-                        ); 
-
-
-                        const firstRowForCustomer = !shownCustomers.has(bill.customer_id);
-                        shownCustomers.add(bill.customer_id);
-
-                        const billCents = Math.round(Number(bill.total_bill) * 100);
-                        const balanceCents = firstRowForCustomer
-                            ? (remainingByCustomer.get(bill.customer_id) ?? 0)
-                            : null;
-
-                        if (bill.consumption_m3 != null) {
-                            totals.usage += Number(bill.consumption_m3);
-                            totals.usageCount++;
+                    const priorBills = bills.filter(older => {
+                        if (
+                            older.customer_id !== bill.customer_id ||
+                            older.billing_month >= bill.billing_month ||
+                            displayedBillIds.has(older.id) ||
+                            countedPriorBillIds.has(older.id)
+                        ) {
+                            return false;
                         }
 
-                        totals.bill += billCents;
-                        totals.prior += previousPaidCents;
-                        totals.balance += balanceCents ?? 0;
+                        const priorPayment = paymentByBill.get(older.id);
 
-
-
-                        return [
-                            esc(person?.account_number || bill.customer_id),
-                            esc(person?.full_name ?? "—"),
-                            esc(bill.billing_month.slice(0, 7)),
-                            esc(bill.previous_meter_reading ?? "—"),
-                            esc(bill.meter_reading ?? "—"),
-                            esc(bill.consumption_m3 ?? "—"),
-                            reportMoney(billCents),
-                            esc(previousMonths || "None"),
-                            reportMoney(previousPaidCents),
-                            esc(bill.due_date || "—"),
-                            esc(billStatus(bill)),
-                            balanceCents === null ? "—" : reportMoney(balanceCents)
-                            
-
-
-                        ];
+                        return !priorPayment ||
+                            (Boolean(batchId) && priorPayment.payment_batch_id === batchId);
                     });
+
+                    let previous = 0;
+                    let previousPaid = 0;
+
+                    for (const older of priorBills) {
+                        countedPriorBillIds.add(older.id);
+                        previous += toCents(older.total_bill);
+                        previousPaid += toCents(paymentByBill.get(older.id)?.amount_paid);
+                    }
+
+                    const present = toCents(bill.total_bill);
+                    const amount = present + previous;
+                    const totalPaid = toCents(payment?.amount_paid) + previousPaid;
+                    const usage = bill.consumption_m3;
+
+                    if (usage != null && usage !== "") {
+                        totals.usage += Number(usage);
+                        totals.usageCount++;
+                    }
+
+                    totals.present += present;
+                    totals.previous += previous;
+                    totals.amount += amount;
+                    totals.paid += totalPaid;
+
+                    return [
+                        index + 1,
+                        esc(person?.account_number || "—"),
+                        esc(person?.full_name || "—"),
+                        esc(bill.meter_reading ?? "—"),
+                        esc(bill.previous_meter_reading ?? "—"),
+                        esc(usage ?? "—"),
+                        reportMoney(present),
+                        reportMoney(previous),
+                        reportMoney(amount),
+                        reportMoney(totalPaid)
+                    ];
+                });
+
+                const period = reportPeriod.value; 
+
+                const periodLabel = { 
+                    daily: "Daily",
+                    weekly: "Weekly",
+                    monthly: "Monthly",
+                    yearly: "Yearly",
+                }[period];
+
+
+
+                
+                const fullDate = new Intl.DateTimeFormat("en-US", {
+                    dateStyle: "long",
+                    timeZone: "UTC"
+                });
+
+                const monthAndYear = new Intl.DateTimeFormat("en-US", {
+                    month: "long",
+                    year: "numeric",
+                    timeZone: "UTC"
+                });
+
+                let dateLabel = fullDate.format(start);
+
+                if (period === "yearly") {
+                    dateLabel = String(start.getUTCFullYear());
+                } else if (period === "monthly") {
+                    dateLabel = monthAndYear.format(start);
+                } else if (from !== to) {
+                    dateLabel = `${fullDate.format(start)} to ${fullDate.format(end)}`;
+                }
 
                 const report = document.createElement("div");
                 report.id = "billHistoryPrint";
 
-                    report.innerHTML = `
-                    <div class="bill-print-heading">
-                        <div>
-                            <h1>Escugar Water System</h1>
-                            <p>${esc(reportPeriod.selectedOptions[0].textContent)} Bill History</p>
-                        </div>
-                        <div class="bill-print-meta">
-                            <p>Reading dates: ${from} to ${to}</p>
-                            <p>Status: ${esc(status || "All statuses")} · ${rows.length} bill(s)</p>
-                        </div>
+                report.innerHTML = `
+                    <div class="collection-summary-heading">
+                        <p>Escugar Water System Services</p>
+                        <h1>${periodLabel} Summary of Water Billing and Collections</h1>
+                        <p>For ${esc(dateLabel)}</p>
+                        ${status ? `<p>Bill status: ${esc(status)}</p>` : ""}
                     </div>
 
-                    ${rows.length ? table(
-                        "Account|Full name|Month|Prev.|Pres.|Use|Bill amt|Prior paid|Prior bal.|Due date|Status|Balance",
-                        rows
-                    ) : "<p>No bills match this period and filters.</p>"}
-
-                    <p class="bill-print-note">
-                        Readings and use in m³. Amounts in PHP. Balance is shown once per account
-                        as of ${today}.
-                        ${totals.usageCount < rows.length ? "Usage total excludes bills with no saved usage." : ""}
-                    </p>
+                    ${rows.length ? `
+                        ${table(
+                            "No.|Account Number|Name|Present Reading|Previous Reading|Cubic Meter|Present Amount Bill|Previous Balance|Total Amount (Prev &amp; Present)|Total Amount Paid",
+                            rows
+                        )}
+                        <p class="collection-summary-note">All amounts are in Philippine pesos (₱).</p>
+                    ` : "<p>No bills match this period and filters.</p>"}
                 `;
 
                 const reportTable = report.querySelector("table");
 
                 if (reportTable) {
+                    reportTable.classList.add("collection-summary-table");
                     reportTable.createTFoot().innerHTML = `
                         <tr>
-                            <td colspan="3">Total: ${rows.length} bill(s)</td>
-                            <td></td>
-                            <td></td>
+                            <th scope="row" colspan="5">TOTAL</th>
                             <td>${totals.usageCount ? totals.usage : "—"}</td>
-                            <td>${reportMoney(totals.bill)}</td>
-                            <td></td>
-                            <td>${reportMoney(totals.prior)}</td>
-                            <td></td>
-                            <td></td>
-                            <td>${reportMoney(totals.balance)}</td>
+                            <td>${reportMoney(totals.present)}</td>
+                            <td>${reportMoney(totals.previous)}</td>
+                            <td>${reportMoney(totals.amount)}</td>
+                            <td>${reportMoney(totals.paid)}</td>
                         </tr>
                     `;
                 }
+
                 
 
+                
+
+                
+
+                 
                 document.body.append(report);
                 document.body.classList.add("printing-bill-history");
 
