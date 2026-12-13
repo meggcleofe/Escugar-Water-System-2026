@@ -447,9 +447,11 @@ async function start() {
         return date.toISOString().slice(0, 10);
     }
 
-    function bindDueDateFields() {
+        function bindDueDateFields() {
         const notice = view.querySelector('[name="notice_received_date"]');
         const due = view.querySelector('[name="due_date"]');
+
+        notice.required = false;
 
         notice.addEventListener("change", () => {
             due.min = notice.value;
@@ -457,6 +459,7 @@ async function start() {
                 due.value = suggestedDueDate(notice.value);
             }
         });
+
         due.min = notice.value;
     }
 
@@ -473,14 +476,8 @@ async function start() {
             const billingMonth = row.billing_month ?? existingBill?.billing_month;
             const readingDate = row.reading_date ?? existingBill?.reading_date;
 
-            if (
-                !billingMonth ||
-                !readingDate ||
-                readingDate.slice(0, 7) !== billingMonth.slice(0, 7)
-            ) {
-                throw new Error(
-                    "The reading date must be within the selected billing month."
-                );
+                if (!billingMonth || !readingDate) {
+                throw new Error("Billing month and reading date are both required.");
             }
         }
 
@@ -1775,7 +1772,10 @@ async function start() {
 
                 const { amount } = calculateBill();
                 row.total_bill = amount.toFixed(2);
-                row.billing_month += "-01";
+                row.billing_month += "-01"; 
+
+                                row.notice_received_date = row.notice_received_date || null;
+                
 
 
                 const duplicate = bills.some(b =>
