@@ -585,14 +585,18 @@ async function start() {
 
     const billTable = list => table(
 
-        "Customer|Month|Meter (m³)|Total Bill|Due Date|Status|Actions",
+                `${page === "history" ? "Account Number|" : ""}Customer|Month|Meter (m³)|Total Bill|Due Date|Status|Actions`,
 
         list.map(b => [
+
+                ...(page === "history"
+                ? [esc(customer(b)?.account_number || "—")]
+                : []),
 
             `
                 <a href="customers.html?id=${b.customer_id}">
 
-                    ${esc(customer(b).full_name)}
+                ${esc(customer(b).full_name)}
 
                 </a>
 
@@ -1860,6 +1864,18 @@ async function start() {
                 <div class="bar">
 
                         <div class="billing-filters">
+
+                            ${history ? `
+                            <label>
+                                Search Customer
+                                <input
+                                    id="billHistorySearch"
+                                    type="search"
+                                    placeholder="Account, name, address, or contact"
+                                >
+                            </label>
+                        ` : ""}
+
                         ${select(
                             "Customer",
                             "filter",
@@ -1929,32 +1945,44 @@ async function start() {
             'select[name="bill_status_filter"]'
         );
 
-        
+                const historySearch = view.querySelector("#billHistorySearch");
+
+        const normalizeSearch = value => String(value ?? "")
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}]/gu, "");
+
+        function matchesHistorySearch(bill) {
+            const terms = (historySearch?.value ?? "")
+                .trim()
+                .split(/\s+/)
+                .map(normalizeSearch)
+                .filter(Boolean);
+
+            if (!terms.length) return true;
+
+            const person = customer(bill);
+            if (!person) return false;
+
+            const fields = [
+                person.account_number,
+                person.full_name,
+                person.address,
+                person.contact_number
+            ].map(normalizeSearch);
+
+            return terms.every(term =>
+                fields.some(field => field.includes(term))
+            );
+        }
+
+
         filter.onchange = () => {
 
-            const filteredBills = bills.filter(b =>
-
-                (
-                    !filter.value ||
-
-                    b.customer_id === filter.value
-                )
-
-                &&
-
-                (
-                    history ||
-
-                    !paid(b)
-                )
-
-                                &&
-
-                (
-                    !statusFilter?.value ||
-                    billStatus(b) === statusFilter.value
-                )
-
+                const filteredBills = bills.filter(b =>
+                matchesHistorySearch(b) &&
+                (!filter.value || b.customer_id === filter.value) &&
+                (history || !paid(b)) &&
+                (!statusFilter?.value || billStatus(b) === statusFilter.value)
             );
             
 
@@ -1991,6 +2019,9 @@ async function start() {
         };
 
         statusFilter?.addEventListener("change", filter.onchange);
+
+        historySearch?.addEventListener("input", filter.onchange);
+
 
 
         filter.onchange();
@@ -2039,6 +2070,7 @@ async function start() {
 
                 const selectedBills = bills
                     .filter(bill =>
+                        matchesHistorySearch(bill) &&
                         bill.reading_date >= from &&
                         bill.reading_date <= to &&
                         (!filter.value || bill.customer_id === filter.value) &&
