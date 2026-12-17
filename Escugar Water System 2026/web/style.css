@@ -546,4 +546,13 @@ span {
     }
 }
 
+.disconnected {
+    color: #991b1b;
+    background-color: #fee2e2;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    display: inline-block;
+}
+
     

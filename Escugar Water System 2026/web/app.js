@@ -432,7 +432,17 @@ async function start() {
             return "Paid";
         }
         return bill.due_date && bill.due_date < today ? "Overdue" : "Unpaid";
-    };
+    }; 
+
+    const isDisconnected = bill =>
+    bill.is_disconnected === true;
+
+    const displayBillStatus = bill =>
+    isDisconnected(bill)
+        ? "Disconnected"
+        : billStatus(bill);
+
+    
 
     function suggestedDueDate(noticeDate) {
         const date = new Date(noticeDate + "T00:00:00Z");
@@ -582,7 +592,7 @@ async function start() {
 
     const billTable = list => table(
 
-                `${page === "history" ? "Account Number|" : ""}Customer|Month|Meter (m³)|Total Bill|Due Date|Status|Actions`,
+               `${page === "history" ? "Account Number|" : ""}Customer|Month|Previous Reading (m³)|Present Reading (m³)|Total Bill|Due Date|Status|Actions`,
 
         list.map(b => [
 
@@ -608,13 +618,15 @@ async function start() {
 
             b.billing_month.slice(0, 7),
 
-            `
+              esc(b.previous_meter_reading ?? "—"),
+
+           `
                 <a href="billing.html?reading=${b.id}">
 
                     ${esc(b.meter_reading)} ✎
 
                 </a>
-            `,
+           `,
 
             paid(b)
 
@@ -630,7 +642,13 @@ async function start() {
 
             esc(b.due_date || "—"),
 
-            `<span class="${billStatus(b).toLowerCase()}">${billStatus(b)}</span>`,
+            `<span class="${displayBillStatus(b).toLowerCase()}">
+          ${displayBillStatus(b)}
+           </span>
+        ${isDisconnected(b)
+             ? `<br><small>${billStatus(b)}</small>`
+             : ""
+}`,
 
             `
                 <a href="billing.html?reading=${b.id}">
@@ -813,9 +831,11 @@ async function start() {
                     )}
 
                     ${field(
-                        "Service Address",
-                        "address",
-                        c.address
+                       "Address Remarks",
+                       "address",
+                        c.address,
+                         "text",
+                     'placeholder="Enter location, landmark, or remarks"'
                     )}
 
                     ${field(
@@ -833,8 +853,9 @@ async function start() {
                         "status",
 
                         [
-                            ["Active", "Active"],
-                            ["Inactive", "Inactive"]
+                           ["Active", "Active"],
+                           ["Inactive", "Inactive"],
+                           ["Disconnected", "Disconnected"]
                         ],
 
                         c.status
@@ -871,7 +892,7 @@ async function start() {
 
                     <input
                         type="search"
-                        placeholder="Search name or address"
+                        placeholder="Search name or address remarks"
                         aria-label="Search customers"
                     >
 
@@ -902,7 +923,7 @@ async function start() {
 
             document.querySelector("#rows").innerHTML = table(
 
-                "Account Number|Name|Address|Contact|Status|Actions",
+                "Account Number|Name|Address Remarks|Contact|Status|Actions",
 
                 filtered.map(c => [
 
@@ -967,13 +988,13 @@ async function start() {
             row.address = row.address.trim();
 
 
-            if (!row.full_name || !row.address) {
+           if (!row.full_name) {
 
-                throw Error(
-                    "Enter a valid customer name and address."
-                );
+               throw Error(
+            "Enter a valid customer name."
+        );
 
-            }
+}
 
 
             await save(
@@ -1311,7 +1332,17 @@ async function start() {
                     <small>
                         Due date defaults to 10 days after receipt, adjusted for weekends.
                         Set the actual due date for holidays or a different provider deadline.
-                    </small>
+                    </small> 
+
+                    ${select(
+                      "Disconnection Status",
+                      "is_disconnected",
+               [
+                    ["false", "Not Disconnected"],
+                  ["true", "Disconnected"]
+               ],
+               String(b.is_disconnected === true)
+)}
 
                     ${field(
 
@@ -1357,6 +1388,9 @@ async function start() {
         bindDueDateFields();
 
         return bind(async row => {
+
+            row.is_disconnected =
+            row.is_disconnected === "true";
 
             row.billing_month += "-01";
 
@@ -1871,7 +1905,7 @@ async function start() {
                                 <input
                                     id="billHistorySearch"
                                     type="search"
-                                    placeholder="Account, name, address, or contact"
+                                    placeholder="Account, name, address remarks, or contact"
                                 >
                             </label>
                         ` : ""}
@@ -1887,10 +1921,11 @@ async function start() {
                             "Bill Status",
                             "bill_status_filter",
                             [
-                                ["", "All Statuses"],
-                                ["Unpaid", "Unpaid"],
-                                ["Paid", "Paid"],
-                                ["Overdue", "Overdue"]
+                               ["", "All Statuses"],
+                               ["Unpaid", "Unpaid"],
+                               ["Paid", "Paid"],
+                               ["Overdue", "Overdue"],
+                               ["Disconnected", "Disconnected"]
                             ],
                             ""
                         ) : ""}
@@ -1982,7 +2017,15 @@ async function start() {
                 matchesHistorySearch(b) &&
                 (!filter.value || b.customer_id === filter.value) &&
                 (history || !paid(b)) &&
-                (!statusFilter?.value || billStatus(b) === statusFilter.value)
+                (
+                  !statusFilter?.value ||
+            (
+                statusFilter.value === "Disconnected"
+                   ? isDisconnected(b)
+                   : billStatus(b) === statusFilter.value
+       )
+    )
+                
             );
             
 
@@ -2074,8 +2117,20 @@ async function start() {
                         bill.reading_date >= from &&
                         bill.reading_date <= to &&
                         (!filter.value || bill.customer_id === filter.value) &&
-                        (!status || billStatus(bill) === status)
+                        (
+                       !status ||
+                      (
+                          status === "Disconnected"
+                            ? isDisconnected(bill)
+                                : billStatus(bill) === status
+                 )
+             )
                     )
+
+
+
+
+
                     .sort((a, b) => b.billing_month.localeCompare(a.billing_month));
 
                 const displayedBillIds = new Set(selectedBills.map(bill => bill.id));
@@ -2142,10 +2197,11 @@ async function start() {
                         esc(bill.meter_reading ?? "—"),
                         esc(bill.previous_meter_reading ?? "—"),
                         esc(usage ?? "—"),
-                        reportMoney(present),
-                        reportMoney(previous),
-                        reportMoney(amount),
-                        reportMoney(totalPaid)
+                       reportMoney(present),
+                       reportMoney(previous),
+                       reportMoney(amount),
+                       esc(payment?.or_number || "—"),
+                       reportMoney(totalPaid)
                     ];
                 });
 
@@ -2195,7 +2251,7 @@ async function start() {
 
                     ${rows.length ? `
                         ${table(
-                            "No.|Account Number|Name|Present Reading|Previous Reading|Cubic Meter|Present Amount Bill|Previous Balance|Total Amount (Prev &amp; Present)|Total Amount Paid",
+                            "No.|Account Number|Name|Present Reading|Previous Reading|Cubic Meter|Present Amount Bill|Previous Balance|Total Amount (Prev &amp; Present)|OR Number|Total Amount Paid",
                             rows
                         )}
                         <p class="collection-summary-note">All amounts are in Philippine pesos (₱).</p>
@@ -2212,8 +2268,9 @@ async function start() {
                             <td>${totals.usageCount ? totals.usage : "—"}</td>
                             <td>${reportMoney(totals.present)}</td>
                             <td>${reportMoney(totals.previous)}</td>
-                            <td>${reportMoney(totals.amount)}</td>
-                            <td>${reportMoney(totals.paid)}</td>
+                         <td>${reportMoney(totals.amount)}</td>
+                         <td>—</td>
+                         <td>${reportMoney(totals.paid)}</td>
                         </tr>
                     `;
                 }
@@ -2261,7 +2318,7 @@ async function start() {
 
             full_name: "Customer Name",
 
-            address: "Service Address",
+            address: "Address Remarks",
 
             contact_number: "Contact Number",
 
@@ -2278,10 +2335,12 @@ async function start() {
             total_bill: "Total Bill",
 
             remarks: "Remarks",
+            is_disconnected: "Disconnection Status",
 
             payment_date: "Payment Date",
 
-            payment_method: "Payment Method"
+            payment_method: "Payment Method",
+            or_number: "Official Receipt (OR) Number"
 
         };
 
@@ -2403,6 +2462,12 @@ async function start() {
                             return esc(value) + " m³";
 
                         }
+
+                        if (log.field_name === "is_disconnected") {
+                        return String(value) === "true"
+                       ? "Disconnected"
+                       : "Not Disconnected";
+   }
 
 
                         return esc(value);
@@ -2643,6 +2708,18 @@ async function start() {
 
                         )}
 
+                        ${field(
+                            "Official Receipt (OR) Number",
+                                        "or_number",
+                                  p?.or_number ?? "",
+                                            "text",
+                            'required autocomplete="off" placeholder="Enter OR number"'
+                                     )}
+
+                                      <small>
+                                       Enter the actual OR number issued by the accountant.
+                                       </small>
+
                             ${olderBills.length ? select(
                             "Payment Covers",
                             "payment_scope",
@@ -2675,7 +2752,34 @@ async function start() {
 
             bind(async row => {
 
-                const payBoth = row.payment_scope === "both";
+                
+
+    row.or_number = String(row.or_number ?? "").trim();
+
+    if (!row.or_number) {
+        throw new Error(
+            "Please enter the Official Receipt (OR) Number."
+        );
+    }
+
+    const duplicateOR = payments.some(payment =>
+        payment.or_number === row.or_number &&
+        payment.id !== p?.id &&
+        (
+            !p?.payment_batch_id ||
+            payment.payment_batch_id !== p.payment_batch_id
+        )
+    );
+
+    if (duplicateOR) {
+        throw new Error(
+            "This OR number is already used by another payment."
+        );
+    }
+
+    const payBoth = row.payment_scope === "both";
+
+              
                 delete row.payment_scope;
 
                 if (payBoth) {
@@ -2711,15 +2815,30 @@ async function start() {
                 }
 
 
-                await save(
+                if (p?.payment_batch_id) {
 
-                    "payments",
+    await unwrap(
+        db.from("payments")
+            .update({
+                or_number: row.or_number,
+                payment_method: row.payment_method,
+                payment_date: row.payment_date
+            })
+            .eq("payment_batch_id", p.payment_batch_id)
+    );
 
-                    row,
+} else {
 
-                    p?.id
+    await save(
+        "payments",
+        row,
+        p?.id
+    );
 
-                );
+}
+
+
+                
 
 
                 location.href = "receipt.html?id=" + id;
@@ -2754,11 +2873,12 @@ async function start() {
 
                     <h1>Payment Receipt</h1>
 
-                    Receipt #
+                    <p>
+                   <b>Official Receipt (OR) Number:</b>
+                  ${esc(p.or_number || "Not yet recorded")}
+                   </p>
 
-                    ${String(
-                        p.receipt_number
-                    ).padStart(6, "0")}
+                   
 
                     <p><b>Account Number:</b> ${esc(c.account_number || c.id)}</p>
 
